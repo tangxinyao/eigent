@@ -114,6 +114,7 @@ import {
   maskProxyUrl,
   readGlobalEnvKey,
   removeEnvKey,
+  toChromiumBypassRules,
   updateEnvBlock,
 } from './utils/envUtil';
 import { createDiagnosticsZip, zipDirectories, zipFolder } from './utils/log';
@@ -156,6 +157,7 @@ let desktopInstanceId: string | null = null;
 let browser_port = 9222;
 let use_external_cdp = false;
 let proxyUrl: string | null = null;
+let proxyBypassRules = '';
 const LEGACY_DESKTOP_INSTANCE_STORAGE_KEY = 'eigent_desktop_instance_id';
 const activeLocalFileRoots = new Set<string>();
 let protocolUrlQueue: string[] = [];
@@ -730,9 +732,14 @@ app.commandLine.appendSwitch('disable-features', 'Fontations');
 // ==================== Proxy configuration ====================
 // Read proxy from global .env file on startup
 proxyUrl = readGlobalEnvKey('HTTP_PROXY');
+proxyBypassRules = toChromiumBypassRules(readGlobalEnvKey('NO_PROXY'));
 if (proxyUrl) {
   log.info(`[PROXY] Applying proxy configuration: ${maskProxyUrl(proxyUrl)}`);
   app.commandLine.appendSwitch('proxy-server', proxyUrl);
+  if (proxyBypassRules) {
+    log.info(`[PROXY] Proxy bypass rules: ${proxyBypassRules}`);
+    app.commandLine.appendSwitch('proxy-bypass-list', proxyBypassRules);
+  }
 } else {
   log.info('[PROXY] No proxy configured');
 }
@@ -2481,7 +2488,11 @@ function registerIpcHandlers() {
   });
 
   // ==================== read global env handler ====================
-  const ALLOWED_GLOBAL_ENV_KEYS = new Set(['HTTP_PROXY', 'HTTPS_PROXY']);
+  const ALLOWED_GLOBAL_ENV_KEYS = new Set([
+    'HTTP_PROXY',
+    'HTTPS_PROXY',
+    'NO_PROXY',
+  ]);
   ipcMain.handle('read-global-env', async (_event, key: string) => {
     if (!ALLOWED_GLOBAL_ENV_KEYS.has(key)) {
       log.warn(`[ENV] Blocked read of disallowed global env key: ${key}`);
@@ -3878,7 +3889,10 @@ app.whenReady().then(async () => {
 
   // ==================== Apply proxy to Electron sessions ====================
   if (proxyUrl) {
-    const proxyConfig = { proxyRules: proxyUrl };
+    const proxyConfig = {
+      proxyRules: proxyUrl,
+      ...(proxyBypassRules ? { proxyBypassRules } : {}),
+    };
     await session.defaultSession.setProxy(proxyConfig);
     await session.fromPartition('persist:user_login').setProxy(proxyConfig);
     await session.fromPartition('persist:main_window').setProxy(proxyConfig);

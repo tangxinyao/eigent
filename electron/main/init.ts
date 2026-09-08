@@ -22,7 +22,11 @@ import os from 'os';
 import path from 'path';
 import { promisify } from 'util';
 import { PromiseReturnType } from './install-deps';
-import { maskProxyUrl, readGlobalEnvKey } from './utils/envUtil';
+import {
+  maskProxyUrl,
+  readGlobalEnvKey,
+  toNoProxyValue,
+} from './utils/envUtil';
 import {
   ensureTerminalVenvAtUserPath,
   findNodejsWheelBinPath,
@@ -243,6 +247,9 @@ export async function startBackend(
 
   // Load proxy configuration from global .env file
   const proxyUrl = readGlobalEnvKey('HTTP_PROXY');
+  // Hosts that must bypass the proxy. Forwarded to the backend so that httpx,
+  // MCP servers and terminal subprocesses all honour the same list.
+  const noProxy = toNoProxyValue(readGlobalEnvKey('NO_PROXY'));
 
   // Build proxy env vars if configured
   const proxyEnv = proxyUrl
@@ -251,6 +258,7 @@ export async function startBackend(
         HTTPS_PROXY: proxyUrl,
         http_proxy: proxyUrl,
         https_proxy: proxyUrl,
+        ...(noProxy ? { NO_PROXY: noProxy, no_proxy: noProxy } : {}),
       }
     : {};
 
@@ -258,6 +266,9 @@ export async function startBackend(
     log.info(
       `[BACKEND] Proxy configured for backend: ${maskProxyUrl(proxyUrl)}`
     );
+    if (noProxy) {
+      log.info(`[BACKEND] Proxy bypass list for backend: ${noProxy}`);
+    }
   }
 
   const envProxyEnabled = process.env.VITE_USE_LOCAL_PROXY === 'true';

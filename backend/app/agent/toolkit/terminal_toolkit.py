@@ -73,10 +73,15 @@ _BUNDLE_RUNTIME_BASE_ENVIRONMENT_KEYS = {
     "COMSPEC",
     "CURL_CA_BUNDLE",
     "HOME",
+    # Proxy settings must survive into the Bundle runtime, otherwise a command
+    # run there would bypass the proxy the rest of the app honours.
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
     "JAVA_HOME",
     "LANG",
     "LOCALAPPDATA",
     "LOGNAME",
+    "NO_PROXY",
     "NODE_EXTRA_CA_CERTS",
     "PATH",
     "PATHEXT",

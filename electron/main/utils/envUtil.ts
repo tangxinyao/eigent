@@ -162,3 +162,68 @@ export function getEmailFolderPath(email: string) {
 
   return { MCP_REMOTE_CONFIG_DIR, MCP_CONFIG_DIR, tempEmail, hasToken };
 }
+
+/**
+ * Split a user-entered bypass list into individual rules.
+ * Accepts comma, semicolon or newline separated entries.
+ */
+export function parseBypassRules(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .split(/[,;\n\r]+/)
+    .map((rule) => rule.trim())
+    .filter((rule) => rule.length > 0);
+}
+
+/** Rules that are not hostnames: Chromium tokens, CIDR blocks, bare IPs. */
+function isLiteralBypassRule(rule: string): boolean {
+  return (
+    rule.startsWith('<') || rule.includes('/') || /^[0-9.:[\]]+$/.test(rule)
+  );
+}
+
+/**
+ * Strip the subdomain-wildcard prefixes users may type (`*.example.com` or
+ * `.example.com`) down to the bare host, so each consumer can be given the
+ * spelling it understands.
+ */
+function normalizeBypassHost(rule: string): string {
+  if (rule.startsWith('*.')) return rule.slice(2);
+  if (rule.startsWith('.')) return rule.slice(1);
+  return rule;
+}
+
+/**
+ * Render bypass rules as a NO_PROXY value, understood by httpx/requests/curl
+ * and therefore by the backend, MCP servers and terminal subprocesses.
+ *
+ * These clients already treat a bare `example.com` as covering its subdomains,
+ * so wildcard prefixes are stripped. Chromium-only tokens such as `<local>`
+ * have no NO_PROXY equivalent and are dropped (loopback is bypassed anyway).
+ */
+export function toNoProxyValue(raw: string | null | undefined): string {
+  const rules = parseBypassRules(raw)
+    .filter((rule) => !rule.startsWith('<'))
+    .map((rule) =>
+      isLiteralBypassRule(rule) ? rule : normalizeBypassHost(rule)
+    );
+  return rules.join(',');
+}
+
+/**
+ * Render bypass rules as Chromium proxy bypass rules, used by
+ * `session.setProxy` and the `--proxy-bypass-list` switch.
+ *
+ * Chromium matches a bare `example.com` against that exact host only, so every
+ * hostname rule is emitted twice - once bare and once as `*.example.com` - to
+ * keep the same "host plus its subdomains" meaning NO_PROXY has. Tokens, CIDR
+ * blocks and IPs are passed through untouched.
+ */
+export function toChromiumBypassRules(raw: string | null | undefined): string {
+  const rules = parseBypassRules(raw).flatMap((rule) => {
+    if (isLiteralBypassRule(rule)) return [rule];
+    const host = normalizeBypassHost(rule);
+    return [host, `*.${host}`];
+  });
+  return rules.join(';');
+}

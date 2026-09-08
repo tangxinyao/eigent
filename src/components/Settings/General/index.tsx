@@ -70,6 +70,8 @@ export default function SettingGeneral({
   const [proxyLoading, setProxyLoading] = useState(true);
   const [isProxySaving, setIsProxySaving] = useState(false);
   const [proxyNeedsRestart, setProxyNeedsRestart] = useState(false);
+  // Hosts that bypass the proxy, comma separated (e.g. "*.openai.com,10.0.0.0/8")
+  const [proxyBypass, setProxyBypass] = useState('');
 
   const languageList = [
     {
@@ -123,9 +125,15 @@ export default function SettingGeneral({
     const loadProxyConfig = async () => {
       try {
         if (host?.electronAPI?.readGlobalEnv) {
-          const result = await host.electronAPI.readGlobalEnv('HTTP_PROXY');
-          if (result?.value) {
-            setProxyUrl(result.value);
+          const [proxyResult, bypassResult] = await Promise.all([
+            host.electronAPI.readGlobalEnv('HTTP_PROXY'),
+            host.electronAPI.readGlobalEnv('NO_PROXY'),
+          ]);
+          if (proxyResult?.value) {
+            setProxyUrl(proxyResult.value);
+          }
+          if (bypassResult?.value) {
+            setProxyBypass(bypassResult.value);
           }
         }
       } catch (_error) {
@@ -162,26 +170,31 @@ export default function SettingGeneral({
       }
     }
 
-    if (!host?.electronAPI?.envWrite || !host?.electronAPI?.envRemove) {
+    const envWrite = host?.electronAPI?.envWrite;
+    const envRemove = host?.electronAPI?.envRemove;
+    if (!envWrite || !envRemove) {
       toast.error(t('setting.proxy-save-failed'));
       return;
     }
 
+    // Write a global env key, or remove it when the value is empty.
+    const writeOrRemoveGlobalEnv = async (key: string, value: string) => {
+      const result = value
+        ? await envWrite(authStore.email, { key, value })
+        : await envRemove(authStore.email, key);
+      if (!result?.success) throw new Error(`failed to persist ${key}`);
+    };
+
+    const trimmedBypass = proxyBypass
+      .split(/[,;\n]+/)
+      .map((rule) => rule.trim())
+      .filter(Boolean)
+      .join(',');
+
     setIsProxySaving(true);
     try {
-      if (trimmed) {
-        const result = await host.electronAPI.envWrite(authStore.email, {
-          key: 'HTTP_PROXY',
-          value: trimmed,
-        });
-        if (!result?.success) throw new Error('envWrite returned no success');
-      } else {
-        const result = await host.electronAPI.envRemove(
-          authStore.email,
-          'HTTP_PROXY'
-        );
-        if (!result?.success) throw new Error('envRemove returned no success');
-      }
+      await writeOrRemoveGlobalEnv('HTTP_PROXY', trimmed);
+      await writeOrRemoveGlobalEnv('NO_PROXY', trimmedBypass);
       setProxyNeedsRestart(true);
       toast.success(t('setting.proxy-saved-restart-required'));
     } catch (error) {
@@ -333,6 +346,27 @@ export default function SettingGeneral({
                           : t('setting.save')}
                   </Button>
                 }
+              />
+            }
+          />
+        )}
+
+        {(section === 'all' || section === 'network-proxy') && (
+          <SettingsRow
+            title={t('setting.proxy-bypass')}
+            description={t('setting.proxy-bypass-description')}
+            actionClassName="w-[280px]"
+            action={
+              <Input
+                placeholder={t('setting.proxy-bypass-placeholder')}
+                value={proxyBypass}
+                onChange={(e) => {
+                  setProxyBypass(e.target.value);
+                  setProxyNeedsRestart(false);
+                }}
+                className="w-[280px]"
+                size="default"
+                disabled={proxyLoading}
               />
             }
           />

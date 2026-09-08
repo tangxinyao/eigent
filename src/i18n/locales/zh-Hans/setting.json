@@ -219,6 +219,9 @@
   "proxy-save-failed": "保存代理配置失败。",
   "proxy-invalid-url": "无效的代理 URL。必须以 http://、https://、socks4:// 或 socks5:// 开头。",
   "proxy-restart-hint": "需要重启应用以应用代理更改。",
+  "proxy-bypass": "代理排除列表",
+  "proxy-bypass-description": "这些主机将直连而不走代理，使用英文逗号分隔。可用 *.example.com 匹配子域名。",
+  "proxy-bypass-placeholder": "*.openai.com, localhost, 10.0.0.0/8",
 
   "cloud-not-available-in-local-proxy": "在本地代理模式下无法使用云端版本",
   "set-as-default": "设为默认",
